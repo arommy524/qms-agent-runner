@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>QMS Agent Runner — Testnet 2 Dashboard</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#0b1020;color:#e6e9f5;margin:0;padding:24px}
+h1{font-size:22px;margin:0 0 4px}.sub{color:#93a0c4;margin-bottom:20px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
+.card{background:#151b33;border:1px solid #26305a;border-radius:12px;padding:16px}
+.label{color:#93a0c4;font-size:12px;text-transform:uppercase;letter-spacing:.08em}
+.value{font-size:26px;font-weight:700;margin-top:6px;word-break:break-all}
+.small{color:#93a0c4;font-size:13px;margin-top:4px;word-break:break-all}
+table{width:100%;border-collapse:collapse;margin-top:8px}td,th{padding:8px;text-align:left;border-bottom:1px solid #26305a;font-size:14px}
+a{color:#7dd3fc}input{background:#0b1020;color:#e6e9f5;border:1px solid #26305a;border-radius:8px;padding:8px;width:min(480px,90%)}
+button{background:#2563eb;color:#fff;border:0;border-radius:8px;padding:8px 14px;cursor:pointer}
+.err{color:#f87171}
+</style></head><body>
+<h1>QMS Agent Runner</h1>
+<div class="sub">QMS Testnet 2 · chain 19480 · RPC <span id="rpc"></span> · auto-refresh 10s · <span id="updated"></span></div>
+<p><input id="wallet" value="0x6743232899aefcfb70d937288699b8c3c25b1def"> <button onclick="refresh()">Check wallet</button>
+<a href="https://faucet.testnet.qms.finance" target="_blank">Faucet</a> · <a href="https://testnet.qmsscan.io" target="_blank">Explorer</a></p>
+<div class="grid">
+<div class="card"><div class="label">Block height</div><div class="value" id="height">…</div><div class="small" id="blocktime"></div></div>
+<div class="card"><div class="label">Wallet balance</div><div class="value" id="balance">…</div><div class="small">QMS (testnet)</div></div>
+<div class="card"><div class="label">Nonce / pending</div><div class="value" id="nonce">…</div><div class="small" id="stuck"></div></div>
+<div class="card"><div class="label">Gas price / base fee</div><div class="value" id="gas">…</div><div class="small">wei</div></div>
+</div>
+<div class="card" style="margin-top:14px"><div class="label">Recent blocks</div>
+<table><thead><tr><th>#</th><th>Time (UTC)</th><th>Txs</th><th>Gas used</th><th>Miner</th><th>Hash</th></tr></thead><tbody id="blocks"></tbody></table>
+<div class="small">Block reward/difficulty: minted per ~10s block on Testnet 2 and shrinking slowly; PoUW difficulty is tracked by consensus/explorer (EL difficulty field reads 0). See <a href="https://testnet.qmsscan.io" target="_blank">QMSScan</a>.</div></div>
+<p class="err" id="err"></p>
+<script>
+const RPC="https://rpc.testnet.qms.finance";document.getElementById('rpc').textContent=RPC;
+let id=0;
+async function rpc(m,p=[]){const r=await fetch(RPC,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:++id,method:m,params:p})});const j=await r.json();if(j.error)throw new Error(JSON.stringify(j.error));return j.result}
+const num=h=>Number(BigInt(h));
+const qms=w=>{w=BigInt(w);const f=(w%10n**18n).toString().padStart(18,'0').replace(/0+$/,'');return (w/10n**18n)+(f?'.'+f:'')};
+async function refresh(){
+ const w=document.getElementById('wallet').value.trim();
+ try{
+  const [height,bal,n,pn,gp,latest]=await Promise.all([rpc('eth_blockNumber'),rpc('eth_getBalance',[w,'latest']),rpc('eth_getTransactionCount',[w,'latest']),rpc('eth_getTransactionCount',[w,'pending']),rpc('eth_gasPrice'),rpc('eth_getBlockByNumber',['latest',false])]);
+  const h=num(height);
+  document.getElementById('height').textContent=h.toLocaleString();
+  document.getElementById('blocktime').textContent=new Date(num(latest.timestamp)*1000).toISOString();
+  document.getElementById('balance').textContent=qms(bal);
+  document.getElementById('nonce').textContent=num(n)+' / '+num(pn);
+  document.getElementById('stuck').textContent=num(pn)>num(n)?('⚠ stuck at nonce '+num(n)):'queue clear';
+  document.getElementById('gas').textContent=num(gp)+' / '+(latest.baseFeePerGas?num(latest.baseFeePerGas):'—');
+  let rows='';
+  for(let i=0;i<6;i++){const b=i===0?latest:await rpc('eth_getBlockByNumber',['0x'+(h-i).toString(16),false]);
+   rows+=`<tr><td><a target="_blank" href="https://testnet.qmsscan.io/block/${num(b.number)}">${num(b.number)}</a></td><td>${new Date(num(b.timestamp)*1000).toISOString().slice(11,19)}</td><td>${b.transactions.length}</td><td>${num(b.gasUsed).toLocaleString()}</td><td>${b.miner.slice(0,10)}…</td><td>${b.hash.slice(0,18)}…</td></tr>`}
+  document.getElementById('blocks').innerHTML=rows;
+  document.getElementById('updated').textContent='updated '+new Date().toISOString().slice(11,19)+' UTC';
+  document.getElementById('err').textContent='';
+ }catch(e){document.getElementById('err').textContent='RPC error: '+e.message}
+}
+refresh();setInterval(refresh,10000);
+</script></body></html>
